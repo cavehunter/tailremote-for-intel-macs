@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ServiceManagement
 
 enum TailRemoteCLI {
     private static let notRunningMsg = "TailRemote is not running. Run `tailremote start` first."
@@ -7,7 +8,7 @@ enum TailRemoteCLI {
     static func shouldHandle(_ args: [String]) -> Bool {
         guard args.count >= 2 else { return false }
         switch args[1] {
-        case "start", "stop", "url", "status", "update", "display", "direct", "wake", "help", "--help", "-h":
+        case "start", "stop", "url", "status", "update", "display", "direct", "wake", "uninstall-services", "help", "--help", "-h":
             return true
         default:
             return false
@@ -24,7 +25,8 @@ enum TailRemoteCLI {
         exit(status)
     }
 
-    static func run(_ args: [String]) -> Never {
+    @MainActor
+    static func run(_ args: [String]) async -> Never {
         let cmd = args[1]
         let rest = Array(args.dropFirst(2))
 
@@ -49,11 +51,29 @@ enum TailRemoteCLI {
             code = runDirect(args: rest)
         case "wake":
             code = runWake(args: rest)
+        case "uninstall-services":
+            code = await runUninstallServices()
         default:
             printHelp()
             code = 2
         }
         exit(code)
+    }
+
+    @MainActor
+    private static func runUninstallServices() async -> Int32 {
+        do {
+            let loginItem = SMAppService.mainApp
+            if loginItem.status != .notRegistered {
+                try await loginItem.unregister()
+            }
+            if PrivilegedDaemonService.service.status != .notRegistered {
+                try PrivilegedDaemonService.setEnabled(false)
+            }
+            return 0
+        } catch {
+            return fail("Could not unregister TailRemote background services: " + error.localizedDescription)
+        }
     }
 
     @inline(never)

@@ -1,3 +1,4 @@
+import json
 import shutil
 import stat
 import subprocess
@@ -8,7 +9,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RELEASE_SH = REPO_ROOT / "macos" / "release.sh"
+PACKAGE_SH = REPO_ROOT / "macos" / "package.sh"
+UNINSTALL_SH = REPO_ROOT / "macos" / "uninstall.sh"
 RELEASE_YML = REPO_ROOT / ".github" / "workflows" / "release.yml"
+LATEST_JSON_SCRIPT = REPO_ROOT / "scripts" / "generate-latest-json.mjs"
 TEAM_ID = "ABCDE12345"
 DEV_ID = f"Developer ID Application: TailRemote Test ({TEAM_ID})"
 
@@ -55,7 +59,20 @@ class MacOSReleaseContractTest(unittest.TestCase):
             for d in (pkg_dir, scripts_dir, stub_bin):
                 d.mkdir(parents=True, exist_ok=True)
 
-            shutil.copy2(RELEASE_SH, macos_dir / "release.sh")
+            release_script = RELEASE_SH.read_text(encoding="utf-8")
+            if not Path("/usr/libexec/PlistBuddy").exists():
+                plistbuddy = stub_bin / "PlistBuddy"
+                _write_exe(
+                    plistbuddy,
+                    """
+                    #!/bin/bash
+                    if [[ "$1" == "-c" && "$2" == "Print :CFBundleShortVersionString" ]]; then
+                        echo "2.0.0"
+                    fi
+                    """,
+                )
+                release_script = release_script.replace("/usr/libexec/PlistBuddy", str(plistbuddy))
+            (macos_dir / "release.sh").write_text(release_script, encoding="utf-8")
             (macos_dir / "release.sh").chmod(0o755)
             shutil.copy2(REPO_ROOT / "macos" / "Packaging" / "Info.plist", pkg_dir / "Info.plist")
 
@@ -64,7 +81,7 @@ class MacOSReleaseContractTest(unittest.TestCase):
                 scripts_dir / "build_mbedtls_min.sh",
                 f"""
                 #!/bin/bash
-                echo "build_mbedtls_min" >> "{log_file}"
+                echo "build_mbedtls_min ARCH=${{ARCH:-}} MACOSX_DEPLOYMENT_TARGET=${{MACOSX_DEPLOYMENT_TARGET:-}}" >> "{log_file}"
                 """,
             )
             _write_exe(
@@ -72,7 +89,7 @@ class MacOSReleaseContractTest(unittest.TestCase):
                 f"""
                 #!/bin/bash
                 set -euo pipefail
-                echo "build.sh SIGN_IDENTITY=${{SIGN_IDENTITY:-}} HARDENED_RUNTIME=${{HARDENED_RUNTIME:-}}" >> "{log_file}"
+                echo "build.sh SIGN_IDENTITY=${{SIGN_IDENTITY:-}} HARDENED_RUNTIME=${{HARDENED_RUNTIME:-}} ARCH=${{ARCH:-}} MACOSX_DEPLOYMENT_TARGET=${{MACOSX_DEPLOYMENT_TARGET:-}}" >> "{log_file}"
                 app="$PWD/.build/TailRemote.app"
                 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Web"
                 printf 'binary' > "$app/Contents/MacOS/TailRemote"
@@ -103,10 +120,22 @@ class MacOSReleaseContractTest(unittest.TestCase):
             )
             _write_exe(
                 stub_bin / "xz",
-                """
+                f"""
                 #!/bin/bash
+                echo "xz $*" >> "{log_file}"
                 cat >/dev/null
                 printf 'xz'
+                """,
+            )
+            _write_exe(
+                stub_bin / "stat",
+                """
+                #!/bin/bash
+                if [[ "$1" == "-f%z" ]]; then
+                    echo 4
+                    exit 0
+                fi
+                exec /usr/bin/stat "$@"
                 """,
             )
             _write_exe(
@@ -205,10 +234,107 @@ class MacOSReleaseContractTest(unittest.TestCase):
             dist_files = sorted(p.name for p in (macos_dir / "dist").glob("*")) if (macos_dir / "dist").exists() else []
             return proc, calls, dist_files
 
+    def test_package_script_builds_pkg_with_app_installed_in_applications(self):
+        with tempfile.TemporaryDirectory(prefix="tailremote-pkg-test-") as tmp:
+            root = Path(tmp)
+            macos_dir = root / "macos"
+            stub_bin = root / "stub-bin"
+            app = root / "TailRemote.app"
+            info = app / "Contents" / "Info.plist"
+            info.parent.mkdir(parents=True)
+            stub_bin.mkdir()
+            info.write_text("test plist", encoding="utf-8")
+            (app / "Contents" / "MacOS").mkdir()
+            (app / "Contents" / "MacOS" / "TailRemote").write_text("binary", encoding="utf-8")
+
+            package_script = macos_dir / "package.sh"
+            macos_dir.mkdir()
+            shutil.copy2(UNINSTALL_SH, macos_dir / "uninstall.sh")
+            script_text = PACKAGE_SH.read_text(encoding="utf-8").replace(
+                "/usr/libexec/PlistBuddy", str(stub_bin / "PlistBuddy")
+            )
+            package_script.write_text(script_text, encoding="utf-8")
+            package_script.chmod(0o755)
+            pkg_args = root / "pkg-args.txt"
+            payload_check = root / "payload-check.txt"
+            _write_exe(
+                stub_bin / "PlistBuddy",
+                """
+                #!/bin/bash
+                case "$2" in
+                    "Print :CFBundleShortVersionString") echo "2.4.0" ;;
+                    "Print :CFBundleIdentifier") echo "com.reddawn.tailremote" ;;
+                    *) exit 1 ;;
+                esac
+                """,
+            )
+            _write_exe(
+                stub_bin / "ditto",
+                """
+                #!/bin/bash
+                cp -R "$1" "$2"
+                """,
+            )
+            _write_exe(
+                stub_bin / "pkgbuild",
+                f"""
+                #!/bin/bash
+                printf '%s\\n' "$@" > "{pkg_args}"
+                while [[ "$#" -gt 0 ]]; do
+                    case "$1" in
+                        --root) payload_root="$2"; shift 2 ;;
+                        *) output="$1"; shift ;;
+                    esac
+                done
+                [[ -f "$payload_root/Applications/TailRemote.app/Contents/MacOS/TailRemote" ]] || exit 9
+                printf 'payload-ok' > "{payload_check}"
+                printf 'pkg' > "$output"
+                """,
+            )
+
+            proc = subprocess.run(
+                ["bash", str(package_script), str(app), "x86_64"],
+                env={"PATH": f"{stub_bin}:/usr/bin:/bin", "TMPDIR": str(root)},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            pkg = macos_dir / "dist" / "TailRemote-2.4.0-x86_64.pkg"
+            uninstaller = macos_dir / "dist" / "TailRemote-uninstall.command"
+            self.assertTrue(pkg.is_file())
+            self.assertTrue(uninstaller.is_file())
+            self.assertTrue(uninstaller.stat().st_mode & stat.S_IXUSR)
+            args = pkg_args.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(args[args.index("--identifier") + 1], "com.reddawn.tailremote")
+            self.assertEqual(args[args.index("--version") + 1], "2.4.0")
+            self.assertEqual(args[args.index("--install-location") + 1], "/")
+            self.assertEqual(payload_check.read_text(encoding="utf-8"), "payload-ok")
+            uninstaller_text = UNINSTALL_SH.read_text(encoding="utf-8")
+            build_script = (REPO_ROOT / "macos" / "build.sh").read_text(encoding="utf-8")
+            self.assertIn('./package.sh "$app" "$arch"', build_script)
+            self.assertNotIn("sudo rsync", build_script)
+            self.assertNotIn('app="/Applications/TailRemote.app"', build_script)
+            self.assertIn("Type YES to move the listed items to Trash", uninstaller_text)
+            self.assertIn("Copied or downloaded files in Downloads, Desktop, or custom folders will be left alone", uninstaller_text)
+            self.assertIn("dscl . -list /Users", uninstaller_text)
+            self.assertIn("Application Support/TailRemote", uninstaller_text)
+            self.assertIn('sudo mv "$path" "$target"', uninstaller_text)
+            self.assertLess(
+                uninstaller_text.index("printf 'TailRemote items to move to Trash:"),
+                uninstaller_text.index("Type YES to move the listed items to Trash"),
+            )
+            self.assertLess(
+                uninstaller_text.index("IFS= read -r confirmation"),
+                uninstaller_text.index("Unregistering TailRemote services"),
+            )
+
     def test_succeeds_when_signed_notarized_and_verified(self):
         proc, calls, dist_files = self._run_release({})
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn(f"SIGN_IDENTITY={DEV_ID} HARDENED_RUNTIME=1", calls)
+        self.assertIn("build_mbedtls_min ARCH=arm64 MACOSX_DEPLOYMENT_TARGET=13.0", calls)
+        self.assertIn("xz --arm64 --lzma2=preset=9e", calls)
         self.assertIn("xcrun notarytool submit", calls)
         self.assertIn("xcrun stapler validate", calls)
         self.assertIn("spctl -a -t exec -vvv", calls)
@@ -216,6 +342,19 @@ class MacOSReleaseContractTest(unittest.TestCase):
         self.assertTrue(any(f.endswith(".dmg") for f in dist_files))
         self.assertTrue(any(f.endswith(".zip") for f in dist_files))
         self.assertTrue(any(f.endswith(".tar.xz") for f in dist_files))
+
+    def test_x86_64_build_uses_sequoia_minimum_and_x86_bcj_filter(self):
+        proc, calls, dist_files = self._run_release({"ARCH": "x86_64"})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("build_mbedtls_min ARCH=x86_64 MACOSX_DEPLOYMENT_TARGET=15.0", calls)
+        self.assertIn(
+            "build.sh SIGN_IDENTITY=" + DEV_ID + " HARDENED_RUNTIME=1 ARCH=x86_64 MACOSX_DEPLOYMENT_TARGET=15.0",
+            calls,
+        )
+        self.assertIn("xz --x86 --lzma2=preset=9e", calls)
+        self.assertIn("TailRemote-2.0.0-x86_64.dmg", dist_files)
+        self.assertIn("TailRemote-2.0.0-x86_64.zip", dist_files)
+        self.assertIn("TailRemote-2.0.0-x86_64.tar.xz", dist_files)
 
     def test_fails_before_build_on_missing_or_invalid_credentials(self):
         cases = [
@@ -303,7 +442,43 @@ class MacOSReleaseContractTest(unittest.TestCase):
         build_step = _extract_step_block(yml, "Build and package macOS app")
         self.assertIn("APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}", build_step)
         self.assertIn("run: ./macos/release.sh", build_step)
-        self.assertIn("name: macos-arm64\n          if-no-files-found: error", yml)
+        self.assertIn("name: macos-${{ matrix.arch }}\n          if-no-files-found: error", yml)
+        self.assertIn("arch: x86_64\n            runner: macos-15-intel\n            deployment_target: '15.0'", yml)
+
+    def test_latest_manifest_requires_and_includes_intel_build(self):
+        with tempfile.TemporaryDirectory(prefix="tailremote-latest-test-") as tmp:
+            root = Path(tmp)
+            artifacts = root / "artifacts"
+            artifacts.mkdir()
+            for name in [
+                "TailRemote-2.4.0-arm64.zip",
+                "TailRemote-2.4.0-arm64.dmg",
+                "TailRemote-2.4.0-x86_64.zip",
+                "TailRemote-2.4.0-x86_64.dmg",
+                "TailRemote-2.4.0-windows-x64.zip",
+                "TailRemote-2.4.0-windows-x64-setup.exe",
+            ]:
+                (artifacts / name).write_bytes(name.encode())
+            output = root / "latest.json"
+            subprocess.run(
+                [
+                    "node",
+                    str(LATEST_JSON_SCRIPT),
+                    "--version",
+                    "2.4.0",
+                    "--artifacts-dir",
+                    str(artifacts),
+                    "--output",
+                    str(output),
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            manifest = json.loads(output.read_text(encoding="utf-8"))
+            intel = manifest["platforms"]["macos-x86_64"]
+            self.assertTrue(intel["urls"][0].endswith("TailRemote-2.4.0-x86_64.zip"))
+            self.assertEqual(len(intel["sha256"]), 64)
 
 
 if __name__ == "__main__":

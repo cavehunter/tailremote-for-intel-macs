@@ -54,6 +54,7 @@ const matchers = [
 ];
 
 const required = [`TailRemote-${version}-arm64.zip`, `TailRemote-${version}-arm64.dmg`,
+  `TailRemote-${version}-x86_64.zip`, `TailRemote-${version}-x86_64.dmg`,
   `TailRemote-${version}-windows-x64.zip`, `TailRemote-${version}-windows-x64-setup.exe`];
 const missing = required.filter(name => !files.includes(name));
 if (missing.length) throw new Error('Missing release artifacts: ' + missing.join(', '));

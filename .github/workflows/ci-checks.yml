@@ -253,12 +253,22 @@ jobs:
           dpkg-deb --contents "$DEB"
 
   macos-tests:
-    name: macOS HostHTTPServerTests
+    name: macOS HostHTTPServerTests (${{ matrix.runner }})
     needs: changes
     if: >-
       needs.changes.outputs.macos == 'true' &&
       (github.repository != 'LewisOrton/tailremote-dev' || github.event_name == 'workflow_dispatch')
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            deployment_target: '13.0'
+          - runner: macos-15-intel
+            deployment_target: '15.0'
+    runs-on: ${{ matrix.runner }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deployment_target }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

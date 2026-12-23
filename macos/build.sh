@@ -4,6 +4,21 @@ cd "$(dirname "$0")"
 
 configuration=${CONFIGURATION:-release}
 ui_test=${TAILREMOTE_UI_TEST:-0}
+arch=${ARCH:-$(uname -m)}
+case "$arch" in
+    arm64) minimum_os=13.0 ;;
+    x86_64) minimum_os=15.0 ;;
+    *)
+        echo "Unsupported macOS architecture: $arch" >&2
+        exit 1
+        ;;
+esac
+deployment_target=${MACOSX_DEPLOYMENT_TARGET:-$minimum_os}
+if [[ "$arch" == "x86_64" && ! "$deployment_target" =~ ^((1[5-9])|([2-9][0-9]))(\.[0-9]+)*$ ]]; then
+    echo "Intel builds require MACOSX_DEPLOYMENT_TARGET 15.0 or later." >&2
+    exit 1
+fi
+export MACOSX_DEPLOYMENT_TARGET="$deployment_target"
 for arg in "$@"; do
     case "$arg" in
         --release) configuration=release ;;
@@ -16,9 +31,8 @@ for arg in "$@"; do
     esac
 done
 sdk_version=$(xcrun --show-sdk-version)
-arch=${ARCH:-$(uname -m)}
 build_flags=(
-  -Xlinker -platform_version -Xlinker macos -Xlinker 13.0 -Xlinker "$sdk_version"
+  -Xlinker -platform_version -Xlinker macos -Xlinker "$deployment_target" -Xlinker "$sdk_version"
 )
 if [[ "$configuration" == "release" ]]; then
     export TAILRTC_DTLS_SERVER_ONLY=1
@@ -75,6 +89,7 @@ app="$PWD/.build/TailRemote.app"
 rm -rf "$app/Contents/Frameworks"
 mkdir -p "$app/Contents/"{MacOS,Resources,Library/LaunchDaemons}
 cp Packaging/Info.plist "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $deployment_target" "$app/Contents/Info.plist"
 rm -f "$app/Contents/Resources/Assets.car"
 cp Packaging/TailRemote.icns "$app/Contents/Resources/"
 cp Packaging/com.reddawn.tailremote.daemon.plist "$app/Contents/Library/LaunchDaemons/"
@@ -123,3 +138,4 @@ codesign --verify --deep --strict "$app"
 # Finder tracks the bundle's modification time when refreshing its icon.
 touch "$app"
 printf '%s\n' "$app"
+./package.sh "$app" "$arch"

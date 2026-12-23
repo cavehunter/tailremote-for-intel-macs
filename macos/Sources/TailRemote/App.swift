@@ -6,12 +6,12 @@ import ServiceManagement
 @main
 @MainActor
 enum TailRemoteApp {
-    static func main() {
+    static func main() async {
         if CommandLine.arguments.contains("--daemon") {
             PrivilegedInputDaemon.run()
         }
         if TailRemoteCLI.shouldHandle(CommandLine.arguments) {
-            TailRemoteCLI.run(CommandLine.arguments)
+            await TailRemoteCLI.run(CommandLine.arguments)
         }
         if CommandLine.arguments.count == 1 {
             TailRemoteCLI.activateExistingIfRunning()

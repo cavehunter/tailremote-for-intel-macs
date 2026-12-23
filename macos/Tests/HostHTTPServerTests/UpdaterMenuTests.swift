@@ -536,4 +536,32 @@ final class UpdaterMenuTests: XCTestCase {
         XCTAssertEqual(legacy13.urls.map(\.absoluteString), [xzURL])
         XCTAssertEqual(legacy13.sha256, xzSha)
     }
+
+    func testManifestSelectsTheAssetForTheCurrentMacArchitecture() throws {
+        let arm64URL = "https://updates.tailremote.com/downloads/TailRemote-2.4.0-arm64.zip"
+        let x86URL = "https://updates.tailremote.com/downloads/TailRemote-2.4.0-x86_64.zip"
+        let payload: [String: Any] = [
+            "version": "2.4.0",
+            "platforms": [
+                "macos-arm64": [
+                    "version": "2.4.0",
+                    "url": arm64URL,
+                    "sha256": String(repeating: "a", count: 64),
+                ],
+                "macos-x86_64": [
+                    "version": "2.4.0",
+                    "url": x86URL,
+                    "sha256": String(repeating: "b", count: 64),
+                ],
+            ],
+        ]
+        let manifest = try UpdateManifest(data: JSONSerialization.data(withJSONObject: payload))
+        let asset = try XCTUnwrap(manifest.assetForCurrentMac())
+
+        #if arch(arm64)
+        XCTAssertEqual(asset.resolvedURLs.map(\.absoluteString), [arm64URL])
+        #elseif arch(x86_64)
+        XCTAssertEqual(asset.resolvedURLs.map(\.absoluteString), [x86URL])
+        #endif
+    }
 }

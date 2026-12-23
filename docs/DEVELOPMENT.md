@@ -7,14 +7,22 @@ This document covers building TailRemote from source, signing/notarizing macOS r
 ## Build from Source
 
 ### macOS
-Requires Xcode Command Line Tools (Swift 5.10+) on Apple Silicon (macOS 13.0+):
+Requires Xcode Command Line Tools (Swift 5.10+) on macOS 13.0+ for Apple Silicon or macOS 15.0+ for Intel. Building creates an app bundle in `macos/.build/` and two deliverables in `macos/dist/`; it does not install anything.
 
 ```sh
-./macos/install.sh
-open ~/Applications/TailRemote.app
+ARCH=x86_64 ./macos/build.sh --release
 ```
 
-This builds `TailRemote.app`, installs it to `~/Applications/TailRemote.app`, and symlinks the CLI to `/opt/homebrew/bin/tailremote`.
+For Apple Silicon, omit the `ARCH` setting. The outputs are:
+
+```text
+macos/dist/TailRemote-<version>-<arch>.pkg
+macos/dist/TailRemote-uninstall.command
+```
+
+For Intel, `<arch>` is `x86_64`. The package installs `TailRemote.app` into `/Applications` only when you explicitly open it in Installer.app. This local-test package is unsigned; macOS may warn when opening it. `./macos/install.sh` is a separate, explicit convenience command that builds and directly installs the app to `/Applications`; do not run it when you only want the two build artifacts.
+
+To uninstall, quit TailRemote in every account, then run `bash macos/dist/TailRemote-uninstall.command`. It lists app-owned files and their Trash destinations for every local account, then requires typing `YES` before proceeding. Those files, including installer receipt files, are moved to each account's Trash, which you can empty later. The uninstaller also unregisters TailRemote services and resets its macOS permission grants. The transient system socket directory is removed because it cannot be placed in Trash. Files copied or downloaded through TailRemote, source files, downloaded installers, and macOS unified logs are intentionally not removed. Official signed and notarized release downloads continue to use the existing release artifacts.
 
 Settings are persisted in `~/Library/Application Support/TailRemote/settings.json`.
 

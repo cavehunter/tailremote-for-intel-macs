@@ -32,6 +32,14 @@ export SIGN_IDENTITY
 export HARDENED_RUNTIME=1
 
 arch=${ARCH:-$(uname -m)}
+case "$arch" in
+    arm64) MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-13.0} ;;
+    x86_64) MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-15.0} ;;
+    *)
+        fail "unsupported macOS architecture: ${arch}"
+        ;;
+esac
+export ARCH MACOSX_DEPLOYMENT_TARGET
 version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Packaging/Info.plist)
 dist="$PWD/dist"
 mkdir -p "$dist"
@@ -50,8 +58,13 @@ package_tar_xz() {
     if ! command -v xz >/dev/null 2>&1; then
         return 0
     fi
+    local bcj_filter
+    case "$arch" in
+        arm64) bcj_filter=--arm64 ;;
+        x86_64) bcj_filter=--x86 ;;
+    esac
     COPYFILE_DISABLE=1 tar -C "$(dirname "$app")" -cf - "$(basename "$app")" \
-        | xz --arm64 --lzma2=preset=9e > "$tar_xz_path"
+        | xz "$bcj_filter" --lzma2=preset=9e > "$tar_xz_path"
 }
 
 verify_codesign_metadata() {
