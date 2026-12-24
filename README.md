@@ -1,3 +1,5 @@
+> **Intel Mac testing paused:** TailRemote appears to install and run properly on one tested Intel Mac. The uninstaller has not been made to work properly, so no further testing will occur until it does. Next step: a full code audit and security sweep by Grok Build.
+
 <div align="center">
 
 <br />
