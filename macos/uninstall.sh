@@ -160,12 +160,15 @@ if [[ -d /var/run/tailremote ]]; then
 fi
 printf '\nCopied or downloaded files in Downloads, Desktop, or custom folders will be left alone.\n'
 printf 'macOS unified system logs and the downloaded installer/source files are not removed.\n'
-printf '\nType YES to move the listed items to Trash and remove the other TailRemote state: '
+printf '\nType yes to move the listed items to Trash and remove the other TailRemote state: '
 IFS= read -r confirmation
-[[ "$confirmation" == "YES" ]] || {
-    echo "Cancelled; nothing was changed."
-    exit 0
-}
+case "$confirmation" in
+    [Yy][Ee][Ss]) ;;
+    *)
+        echo "Cancelled; nothing was changed."
+        exit 0
+    ;;
+esac
 
 for i in "${!user_names[@]}"; do
     user_name=${user_names[$i]}

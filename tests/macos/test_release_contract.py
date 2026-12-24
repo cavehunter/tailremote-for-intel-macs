@@ -315,14 +315,15 @@ class MacOSReleaseContractTest(unittest.TestCase):
             self.assertIn('./package.sh "$app" "$arch"', build_script)
             self.assertNotIn("sudo rsync", build_script)
             self.assertNotIn('app="/Applications/TailRemote.app"', build_script)
-            self.assertIn("Type YES to move the listed items to Trash", uninstaller_text)
+            self.assertIn("Type yes to move the listed items to Trash", uninstaller_text)
+            self.assertIn("[Yy][Ee][Ss]", uninstaller_text)
             self.assertIn("Copied or downloaded files in Downloads, Desktop, or custom folders will be left alone", uninstaller_text)
             self.assertIn("dscl . -list /Users", uninstaller_text)
             self.assertIn("Application Support/TailRemote", uninstaller_text)
             self.assertIn('sudo mv "$path" "$target"', uninstaller_text)
             self.assertLess(
                 uninstaller_text.index("printf 'TailRemote items to move to Trash:"),
-                uninstaller_text.index("Type YES to move the listed items to Trash"),
+                uninstaller_text.index("Type yes to move the listed items to Trash"),
             )
             self.assertLess(
                 uninstaller_text.index("IFS= read -r confirmation"),
