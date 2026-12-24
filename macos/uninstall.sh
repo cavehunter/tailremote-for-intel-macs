@@ -191,7 +191,16 @@ for i in "${!trash_paths[@]}"; do
     if path_exists "$path"; then
         path_exists "$target" && fail "Trash destination appeared after confirmation: $target"
         sudo -u "$owner" mkdir -p "$home/.Trash"
-        sudo mv "$path" "$target"
+        if [[ "$path" == "$app" ]]; then
+            sudo ditto "$path" "$target"
+            sudo test -x "$target/Contents/MacOS/TailRemote" \
+                || fail "could not verify the app bundle in Trash at $target; original app was preserved"
+            sudo rm -rf "$path"
+        else
+            sudo mv "$path" "$target"
+            path_exists "$path" && fail "failed to move $path; it remains in place"
+        fi
+        path_exists "$target" || fail "expected Trash item is missing at $target"
         if sudo test -L "$target"; then
             sudo chown -h "$owner" "$target"
         else
@@ -200,4 +209,5 @@ for i in "${!trash_paths[@]}"; do
     fi
 done
 
+path_exists "$app" && fail "TailRemote.app remains at $app; it was not fully uninstalled"
 echo "TailRemote app-owned files are in the listed Trash locations. Empty Trash when you are ready."

@@ -328,6 +328,10 @@ class MacOSReleaseContractTest(unittest.TestCase):
                 uninstaller_text.index("IFS= read -r confirmation"),
                 uninstaller_text.index("Unregistering TailRemote services"),
             )
+            self.assertIn('if [[ "$path" == "$app" ]]; then', uninstaller_text)
+            self.assertIn('sudo ditto "$path" "$target"', uninstaller_text)
+            self.assertIn('sudo test -x "$target/Contents/MacOS/TailRemote"', uninstaller_text)
+            self.assertIn('path_exists "$app" && fail "TailRemote.app remains at $app', uninstaller_text)
 
     def test_succeeds_when_signed_notarized_and_verified(self):
         proc, calls, dist_files = self._run_release({})
